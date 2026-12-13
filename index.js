@@ -1,193 +1,189 @@
-// phrases dataset
-var ds_phrases = [];
-// phrases filtered dataset 
-var ds_phrases_f = [];
-// topic list
-var ds_topics = [];
-// authtor list
-var ds_authors = [];
+// Каталог пословиц: загрузка, фильтрация по теме и автору, вывод таблицы.
 
-// load page
-$(document).ready(function() {
-  loadData();
-  localStorage.setItem('filterTopic', 'Все');
-  localStorage.setItem('filterAuthor', 'Все');
-});
+/**
+ * @typedef {object} Phrase
+ * @property {string} topic
+ * @property {string} author
+ * @property {string} text
+ */
 
-// Load initial data from file 
-function loadData() {
-  $.getJSON('server/get_phrases.php')
-    .done(function(data) {
-      if (!data.res) {
-        $.each(data.data, function(index, item) {
-          if (item) {
-            ds_phrases.push(item);
-            ds_phrases_f.push(item);
-          }
-        });
+/**
+ * @typedef {object} Filters
+ * @property {string} topic  пустая строка — «все темы»
+ * @property {string} author пустая строка — «все авторы»
+ */
 
-        getFilterTopics(ds_phrases);
-        getFilterAuthors(ds_phrases);
+// Параметр v должен совпадать с RESPONSE_FORMAT_VERSION в server/config.php:
+// при смене формата ответа новый адрес не возьмёт старый ответ из кэша браузера.
+const DATA_URL = 'server/get_phrases.php?v=2';
 
-        showTopics();
-        showAuthors();
+/** Значение пункта «Все» в фильтрах */
+const ALL = '';
 
-        showData();
-      } else {
-        showError(data.res);
-      }
-    })
-    .fail(function() {
-      showError('Не удалось загрузить пословицы. Попробуйте обновить страницу.');
-    });
+const collator = new Intl.Collator('ru');
+const numberFormat = new Intl.NumberFormat('ru-RU');
+
+const elements = {
+  topic: /** @type {HTMLSelectElement} */ (document.getElementById('filter-topic')),
+  author: /** @type {HTMLSelectElement} */ (document.getElementById('filter-author')),
+  shown: /** @type {HTMLElement} */ (document.getElementById('count-shown')),
+  total: /** @type {HTMLElement} */ (document.getElementById('count-total')),
+  loading: /** @type {HTMLElement} */ (document.getElementById('loading')),
+  error: /** @type {HTMLElement} */ (document.getElementById('error')),
+  tbody: /** @type {HTMLElement} */ (document.getElementById('phrases')),
+};
+
+/** @type {Phrase[]} */
+let phrases = [];
+
+/** @type {Filters} */
+const filters = readFiltersFromUrl();
+
+init();
+
+async function init() {
+  try {
+    phrases = await loadPhrases();
+  } catch (error) {
+    console.error(error);
+    showError(error instanceof Error ? error.message : String(error));
+    return;
+  } finally {
+    elements.loading.remove();
+  }
+
+  elements.topic.addEventListener('change', () => setFilter('topic', elements.topic.value));
+  elements.author.addEventListener('change', () => setFilter('author', elements.author.value));
+  elements.topic.disabled = false;
+  elements.author.disabled = false;
+
+  render();
 }
 
-// Show error message instead of endless loading indicator
-function showError(message) {
-  $('#loading_count').hide();
-  $('#loading_count_all').hide();
-  $('#error_message').text(message).removeClass('d-none');
+/** @returns {Promise<Phrase[]>} */
+async function loadPhrases() {
+  let response;
+  try {
+    response = await fetch(DATA_URL);
+  } catch {
+    throw new Error('Не удалось загрузить пословицы. Проверьте подключение и обновите страницу.');
+  }
+
+  /** @type {{ data?: Phrase[], error?: string } | null} */
+  const body = await response.json().catch(() => null);
+
+  if (!response.ok || !body || !Array.isArray(body.data)) {
+    throw new Error(body?.error ?? `Не удалось загрузить пословицы (ошибка ${response.status}).`);
+  }
+  return body.data;
 }
 
-// Show data on page
-function showData() {
-  const tbody = document.getElementById('data_body');
+/**
+ * @param {keyof Filters} name
+ * @param {string} value
+ */
+function setFilter(name, value) {
+  filters[name] = value;
+  writeFiltersToUrl();
+  render();
+}
 
-  $('#counter_selected_rows').text("");
-  $('#loading_count').show();
-  $('#loading_count_all').show();
+function render() {
+  // Список тем зависит от выбранного автора, список авторов — от выбранной темы
+  const topics = uniqueSorted(
+    phrases.filter((p) => matches(p, { topic: ALL, author: filters.author })).map((p) => p.topic),
+  );
+  const authors = uniqueSorted(
+    phrases.filter((p) => matches(p, { topic: filters.topic, author: ALL })).map((p) => p.author),
+  );
 
-  // Собираем все строки в DocumentFragment и вставляем одним махом —
-  // это намного быстрее, чем appendTo() на каждой итерации при 2000+ строк
+  // Значение из старой ссылки может отсутствовать в данных — сбрасываем его
+  if (filters.topic !== ALL && !topics.includes(filters.topic)) {
+    setFilter('topic', ALL);
+    return;
+  }
+  if (filters.author !== ALL && !authors.includes(filters.author)) {
+    setFilter('author', ALL);
+    return;
+  }
+
+  renderOptions(elements.topic, topics, filters.topic);
+  renderOptions(elements.author, authors, filters.author);
+
+  const visible = phrases.filter((p) => matches(p, filters));
+  renderTable(visible);
+
+  elements.shown.textContent = numberFormat.format(visible.length);
+  elements.total.textContent = numberFormat.format(phrases.length);
+}
+
+/**
+ * @param {Phrase} phrase
+ * @param {Filters} by
+ */
+function matches(phrase, by) {
+  return (by.topic === ALL || phrase.topic === by.topic) && (by.author === ALL || phrase.author === by.author);
+}
+
+/** @param {string[]} values */
+function uniqueSorted(values) {
+  return [...new Set(values)].sort(collator.compare);
+}
+
+/**
+ * @param {HTMLSelectElement} select
+ * @param {string[]} values
+ * @param {string} selected
+ */
+function renderOptions(select, values, selected) {
+  // new Option() задаёт текст через textContent — без риска XSS
+  select.replaceChildren(new Option('Все', ALL), ...values.map((value) => new Option(value, value)));
+  select.value = selected;
+}
+
+/** @param {Phrase[]} rows */
+function renderTable(rows) {
+  // Собираем строки в DocumentFragment и вставляем за один раз:
+  // при 2000+ строк это заметно быстрее, чем вставка по одной
   const fragment = document.createDocumentFragment();
 
-  for (const item of ds_phrases_f) {
+  for (const { topic, author, text } of rows) {
     const tr = document.createElement('tr');
-    for (const value of item) {
+    for (const value of [topic, author, text]) {
       const td = document.createElement('td');
-      td.textContent = value; // textContent сам экранирует значение, XSS исключён
-      tr.appendChild(td);
+      td.textContent = value;
+      tr.append(td);
     }
-    fragment.appendChild(tr);
+    fragment.append(tr);
   }
 
-  tbody.innerHTML = '';
-  tbody.appendChild(fragment);
-
-  $('#loading_count').hide();
-  $('#counter_selected_rows').text(ds_phrases_f.length.toLocaleString());
-  $('#loading_count_all').hide();
-  $('#counter_all_rows').text(ds_phrases.length.toLocaleString());
+  elements.tbody.replaceChildren(fragment);
 }
 
-// Filter topics
-function filterTopics(filter) {
-  $('#ddFilterTopic').text(filter);
-  localStorage.setItem('filterTopic', filter);
-  ds_phrases_f = [];
-  const filterAuthor = localStorage.getItem('filterAuthor');	
-  const filterTopic = localStorage.getItem('filterTopic');	
-
-  for (const item of ds_phrases) {
-    if ((filterTopic == item[0] || filterTopic == 'Все') && (filterAuthor == item[1] || filterAuthor == 'Все'))  
-      ds_phrases_f.push(item);
-  }
-
-  if (filterTopic == 'Все') {
-    getFilterTopics(ds_phrases_f);
-    showTopics();
-  }
-
-  getFilterAuthors(ds_phrases_f);
-  showAuthors();
-
-  showData();
+/** @param {string} message */
+function showError(message) {
+  elements.error.textContent = message;
+  elements.error.classList.remove('d-none');
 }
 
-// Filter authors
-function filterAuthors(filter) {
-  $('#ddFilterAuthor').text(filter);
-  localStorage.setItem('filterAuthor', filter);
-  ds_phrases_f = [];
-  const filterAuthor = localStorage.getItem('filterAuthor');	
-  const filterTopic = localStorage.getItem('filterTopic');	
-
-  for (const item of ds_phrases) {
-    if ((filterTopic == item[0] || filterTopic == 'Все') && (filterAuthor == item[1] || filterAuthor == 'Все'))  
-      ds_phrases_f.push(item);
-  }
-
-  if (filterAuthor == 'Все') {
-    getFilterAuthors(ds_phrases_f);
-    showAuthors();
-  }
-
-  getFilterTopics(ds_phrases_f);
-  showTopics();  
-
-  showData();
+/** @returns {Filters} */
+function readFiltersFromUrl() {
+  const params = new URLSearchParams(window.location.search);
+  return {
+    topic: params.get('topic') ?? ALL,
+    author: params.get('author') ?? ALL,
+  };
 }
 
-// Get filters of topics from dataset
-function getFilterTopics(data) {
-  const filterAuthor = localStorage.getItem('filterAuthor');	
-  const ds_topic = [];
-
-  for (const item of data) {
-    if (item[1] == filterAuthor || filterAuthor == 'Все')
-      ds_topic.push(item[0]);
-  }  
-
-  ds_topics = [...new Set(ds_topic)].sort();
-  ds_topics.unshift('Все');
-}
-
-// Get filters of authors from dataset
-function getFilterAuthors(data) {
-  const filterTopic = localStorage.getItem('filterTopic');	
-  const ds_author = [];
-
-  for (const item of data) {
-    if (item[0] == filterTopic || filterTopic == 'Все')
-      ds_author.push(item[1]);
-  }  
-
-  ds_authors = [...new Set(ds_author)].sort();
-  ds_authors.unshift('Все');
-}
-
-// Show topics filter
-function showTopics() {
-  const list = document.getElementById('lstTopicData');
-  list.innerHTML = '';
-
-  for (const topic of ds_topics) {
-    const li = document.createElement('li');
-    const a = document.createElement('a');
-    a.href = '#';
-    a.className = 'dropdown-item';
-    a.dataset.pdsaDropdownVal = topic;
-    a.textContent = topic; // textContent исключает XSS и поломку разметки спецсимволами
-    a.addEventListener('click', (e) => { e.preventDefault(); filterTopics(topic); });
-    li.appendChild(a);
-    list.appendChild(li);
+// Фильтры хранятся в адресе страницы, чтобы выборкой можно было поделиться ссылкой
+function writeFiltersToUrl() {
+  const url = new URL(window.location.href);
+  for (const name of /** @type {const} */ (['topic', 'author'])) {
+    if (filters[name] === ALL) {
+      url.searchParams.delete(name);
+    } else {
+      url.searchParams.set(name, filters[name]);
+    }
   }
-}
-
-// Show authors filter
-function showAuthors() {
-  const list = document.getElementById('lstAuthorData');
-  list.innerHTML = '';
-
-  for (const author of ds_authors) {
-    const li = document.createElement('li');
-    const a = document.createElement('a');
-    a.href = '#';
-    a.className = 'dropdown-item';
-    a.dataset.pdsaDropdownVal = author;
-    a.textContent = author;
-    a.addEventListener('click', (e) => { e.preventDefault(); filterAuthors(author); });
-    li.appendChild(a);
-    list.appendChild(li);
-  }
+  window.history.replaceState(null, '', url);
 }

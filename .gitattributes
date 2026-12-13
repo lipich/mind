@@ -1,0 +1,6 @@
+# Хранить текстовые файлы с переводами строк LF, независимо от ОС
+* text=auto eol=lf
+
+*.png binary
+*.ico binary
+*.gif binary
