@@ -5,8 +5,18 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# Не запускать две публикации одновременно: следующая ждёт окончания текущей
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
 jobs:
+  # Те же проверки, что в ci.yml: ESLint, Prettier, data.csv, синтаксис PHP
+  check:
+    uses: ./.github/workflows/ci.yml
+
   deploy:
+    needs: check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -32,4 +42,11 @@ jobs:
             --exclude '.vscode' \
             --exclude '.DS_Store' \
             --exclude 'README.md' \
+            --exclude '.editorconfig' \
+            --exclude '.prettier*' \
+            --exclude 'eslint.config.js' \
+            --exclude 'package.json' \
+            --exclude 'package-lock.json' \
+            --exclude '/node_modules/' \
+            --exclude '/scripts/' \
             ./ target:httpdocs/mind/
