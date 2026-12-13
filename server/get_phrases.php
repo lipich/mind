@@ -1,7 +1,7 @@
 <?php
-include("config.php");
+require __DIR__ . "/config.php";
 
-$file = $storage . "/data.csv";
+$file = $storage . "data.csv";
 if ($file === "") exit(0);  
 
 // Кэшируем ответ, пока файл данных не менялся — данные обновляются редко,
@@ -25,7 +25,8 @@ header('Content-Type: application/json; charset=utf-8');
 
 list($arrDataList, $res) = GetPhrases($file);
 
-echo json_encode(array('data' => $arrDataList, 'res' => $res));
+// без JSON_UNESCAPED_UNICODE каждая кириллическая буква кодируется как \uXXXX — ответ в 2–3 раза больше
+echo json_encode(array('data' => $arrDataList, 'res' => $res), JSON_UNESCAPED_UNICODE);
 
 // получить список рядов из файла
 function GetPhrases($file)

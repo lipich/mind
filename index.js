@@ -16,26 +16,37 @@ $(document).ready(function() {
 
 // Load initial data from file 
 function loadData() {
-  $.getJSON('server/get_phrases.php',
-  function(data) {
-    if (!data.res) {
-      $.each(data.data, function(index, item) {
-        if (item)
-          ds_phrases.push(item);
-          ds_phrases_f.push(item);
-      }); 
+  $.getJSON('server/get_phrases.php')
+    .done(function(data) {
+      if (!data.res) {
+        $.each(data.data, function(index, item) {
+          if (item) {
+            ds_phrases.push(item);
+            ds_phrases_f.push(item);
+          }
+        });
 
-      getFilterTopics(ds_phrases);
-      getFilterAuthors(ds_phrases);
-      
-      showTopics();
-      showAuthors();
+        getFilterTopics(ds_phrases);
+        getFilterAuthors(ds_phrases);
 
-      showData();
-    } else {
-      bootbox.alert(data.res);
-    }
-  });
+        showTopics();
+        showAuthors();
+
+        showData();
+      } else {
+        showError(data.res);
+      }
+    })
+    .fail(function() {
+      showError('Не удалось загрузить пословицы. Попробуйте обновить страницу.');
+    });
+}
+
+// Show error message instead of endless loading indicator
+function showError(message) {
+  $('#loading_count').hide();
+  $('#loading_count_all').hide();
+  $('#error_message').text(message).removeClass('d-none');
 }
 
 // Show data on page

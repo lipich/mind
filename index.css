@@ -52,7 +52,7 @@ p.bold_header {
   text-align: left;
 }
 
-#dd-filter {
+.dd-filter {
   width: 100%;
   height: auto;
   text-align: left;
