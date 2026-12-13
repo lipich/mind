@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Те же проверки, что в ci.yml: ESLint, Prettier, data.csv, синтаксис PHP
+  # Те же проверки, что в ci.yml: ESLint, Prettier, проверка data.csv
   check:
     uses: ./.github/workflows/ci.yml
 

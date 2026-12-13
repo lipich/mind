@@ -1,11 +1,8 @@
 // Каталог пословиц: загрузка, фильтрация по теме и автору, вывод таблицы.
 
-/**
- * @typedef {object} Phrase
- * @property {string} topic
- * @property {string} author
- * @property {string} text
- */
+import { parsePhrases } from './csv.js';
+
+/** @typedef {import('./csv.js').Phrase} Phrase */
 
 /**
  * @typedef {object} Filters
@@ -13,9 +10,10 @@
  * @property {string} author пустая строка — «все авторы»
  */
 
-// Параметр v должен совпадать с RESPONSE_FORMAT_VERSION в server/config.php:
-// при смене формата ответа новый адрес не возьмёт старый ответ из кэша браузера.
-const DATA_URL = 'server/get_phrases.php?v=2';
+// Данные — статический файл: сервер сам отдаёт ETag/Last-Modified,
+// а cache: 'no-cache' заставляет браузер каждый раз сверяться с сервером
+// (если файл не менялся, придёт короткий ответ 304, а не весь файл).
+const DATA_URL = 'data/data.csv';
 
 /** Значение пункта «Все» в фильтрах */
 const ALL = '';
@@ -64,18 +62,15 @@ async function init() {
 async function loadPhrases() {
   let response;
   try {
-    response = await fetch(DATA_URL);
+    response = await fetch(DATA_URL, { cache: 'no-cache' });
   } catch {
     throw new Error('Не удалось загрузить пословицы. Проверьте подключение и обновите страницу.');
   }
 
-  /** @type {{ data?: Phrase[], error?: string } | null} */
-  const body = await response.json().catch(() => null);
-
-  if (!response.ok || !body || !Array.isArray(body.data)) {
-    throw new Error(body?.error ?? `Не удалось загрузить пословицы (ошибка ${response.status}).`);
+  if (!response.ok) {
+    throw new Error(`Не удалось загрузить пословицы (ошибка ${response.status}).`);
   }
-  return body.data;
+  return parsePhrases(await response.text());
 }
 
 /**

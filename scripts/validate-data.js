@@ -3,8 +3,9 @@
 
 import { readFileSync } from 'node:fs';
 
+import { HEADER, parseCsv } from '../csv.js';
+
 const FILE = new URL('../data/data.csv', import.meta.url);
-const HEADER = ['Тема', 'Автор', 'Выражение'];
 
 const content = readFileSync(FILE, 'utf8');
 const errors = [];
@@ -17,7 +18,7 @@ if (content.includes('\r')) {
   errors.push('в файле есть переводы строк CRLF — нужны LF');
 }
 
-const [header, ...rows] = parseCsv(content.replace(/^\uFEFF/, ''), ';');
+const [header, ...rows] = parseCsv(content);
 
 if (header?.join(';') !== HEADER.join(';')) {
   errors.push(`заголовок должен быть «${HEADER.join(';')}»`);
@@ -74,50 +75,3 @@ if (errors.length > 0) {
   process.exit(1);
 }
 console.log(`data/data.csv: OK, записей ${rows.filter((r) => r.length === HEADER.length).length}`);
-
-/**
- * Разбор CSV по RFC 4180: поля в кавычках могут содержать разделитель, перевод строки и "".
- *
- * @param {string} text
- * @param {string} delimiter
- * @returns {string[][]}
- */
-function parseCsv(text, delimiter) {
-  const result = [];
-  let row = [];
-  let field = '';
-  let inQuotes = false;
-
-  for (let i = 0; i < text.length; i++) {
-    const char = text[i];
-
-    if (inQuotes) {
-      if (char === '"' && text[i + 1] === '"') {
-        field += '"';
-        i++;
-      } else if (char === '"') {
-        inQuotes = false;
-      } else {
-        field += char;
-      }
-    } else if (char === '"' && field === '') {
-      inQuotes = true;
-    } else if (char === delimiter) {
-      row.push(field);
-      field = '';
-    } else if (char === '\n') {
-      row.push(field.replace(/\r$/, ''));
-      result.push(row);
-      row = [];
-      field = '';
-    } else {
-      field += char;
-    }
-  }
-
-  if (field !== '' || row.length > 0) {
-    row.push(field);
-    result.push(row);
-  }
-  return result;
-}

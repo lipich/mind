@@ -23,6 +23,3 @@ jobs:
 
       - name: ESLint, Prettier и проверка data.csv
         run: npm run check
-
-      - name: Синтаксис PHP
-        run: find server -name '*.php' -print0 | xargs -0 -n1 php -l
