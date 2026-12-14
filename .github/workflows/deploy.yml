@@ -21,6 +21,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # В исходниках CSS и JS подключены как файл?v=dev. Подставляем вместо dev
+      # короткий хеш коммита: адреса файлов меняются при каждой публикации,
+      # и браузеры не берут из кэша старые index.css, index.js и csv.js.
+      - name: Версия файлов для сброса кэша
+        run: |
+          sed -i "s/?v=dev/?v=${GITHUB_SHA::7}/g" index.html index.js
+          grep -q "?v=${GITHUB_SHA::7}" index.html index.js
+
       - name: rsync to server
         env:
           SSH_KEY: ${{ secrets.DEPLOY_KEY }}

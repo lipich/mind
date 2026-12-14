@@ -1,6 +1,6 @@
 // Каталог пословиц: загрузка, фильтрация по теме, автору и тексту, вывод таблицы.
 
-import { parsePhrases } from './csv.js';
+import { parsePhrases } from './csv.js?v=dev';
 
 /** @typedef {import('./csv.js').Phrase} Phrase */
 
