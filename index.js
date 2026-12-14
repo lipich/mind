@@ -1,4 +1,4 @@
-// Каталог пословиц: загрузка, фильтрация по теме и автору, вывод таблицы.
+// Каталог пословиц: загрузка, фильтрация по теме, автору и тексту, вывод таблицы.
 
 import { parsePhrases } from './csv.js';
 
@@ -8,6 +8,7 @@ import { parsePhrases } from './csv.js';
  * @typedef {object} Filters
  * @property {string} topic  пустая строка — «все темы»
  * @property {string} author пустая строка — «все авторы»
+ * @property {string} query  строка поиска по тексту пословицы, пустая — без поиска
  */
 
 // Данные — статический файл: сервер сам отдаёт ETag/Last-Modified,
@@ -18,12 +19,20 @@ const DATA_URL = 'data/data.csv';
 /** Значение пункта «Все» в фильтрах */
 const ALL = '';
 
+/** Названия параметров в адресе страницы для каждого фильтра */
+const URL_PARAMS = /** @type {const} */ ({ topic: 'topic', author: 'author', query: 'q' });
+
+/** Задержка перед поиском, мс: таблица не перерисовывается на каждое нажатие клавиши */
+const SEARCH_DELAY = 150;
+
 const collator = new Intl.Collator('ru');
 const numberFormat = new Intl.NumberFormat('ru-RU');
 
 const elements = {
   topic: /** @type {HTMLSelectElement} */ (document.getElementById('filter-topic')),
   author: /** @type {HTMLSelectElement} */ (document.getElementById('filter-author')),
+  query: /** @type {HTMLInputElement} */ (document.getElementById('filter-query')),
+  form: /** @type {HTMLFormElement} */ (document.getElementById('filters')),
   shown: /** @type {HTMLElement} */ (document.getElementById('count-shown')),
   total: /** @type {HTMLElement} */ (document.getElementById('count-total')),
   loading: /** @type {HTMLElement} */ (document.getElementById('loading')),
@@ -52,8 +61,19 @@ async function init() {
 
   elements.topic.addEventListener('change', () => setFilter('topic', elements.topic.value));
   elements.author.addEventListener('change', () => setFilter('author', elements.author.value));
+
+  let searchTimer = 0;
+  elements.query.addEventListener('input', () => {
+    clearTimeout(searchTimer);
+    searchTimer = window.setTimeout(() => setFilter('query', elements.query.value), SEARCH_DELAY);
+  });
+  // Enter в поле поиска не должен отправлять форму и перезагружать страницу
+  elements.form.addEventListener('submit', (event) => event.preventDefault());
+
+  elements.query.value = filters.query;
   elements.topic.disabled = false;
   elements.author.disabled = false;
+  elements.query.disabled = false;
 
   render();
 }
@@ -105,7 +125,8 @@ function render() {
   renderOptions(elements.topic, topics, filters.topic);
   renderOptions(elements.author, authors, filters.author);
 
-  const visible = phrases.filter((p) => matches(p, filters));
+  const needle = normalize(filters.query.trim());
+  const visible = phrases.filter((p) => matches(p, filters) && (needle === '' || normalize(p.text).includes(needle)));
   renderTable(visible);
 
   elements.shown.textContent = numberFormat.format(visible.length);
@@ -113,11 +134,22 @@ function render() {
 }
 
 /**
+ * Совпадение по теме и автору (поиск по тексту проверяется отдельно в render)
+ *
  * @param {Phrase} phrase
- * @param {Filters} by
+ * @param {Pick<Filters, 'topic' | 'author'>} by
  */
 function matches(phrase, by) {
   return (by.topic === ALL || phrase.topic === by.topic) && (by.author === ALL || phrase.author === by.author);
+}
+
+/**
+ * Приводит текст к виду для поиска: без учёта регистра, «ё» и «е» не различаются.
+ *
+ * @param {string} text
+ */
+function normalize(text) {
+  return text.toLocaleLowerCase('ru').replaceAll('ё', 'е');
 }
 
 /** @param {string[]} values */
@@ -165,19 +197,21 @@ function showError(message) {
 function readFiltersFromUrl() {
   const params = new URLSearchParams(window.location.search);
   return {
-    topic: params.get('topic') ?? ALL,
-    author: params.get('author') ?? ALL,
+    topic: params.get(URL_PARAMS.topic) ?? ALL,
+    author: params.get(URL_PARAMS.author) ?? ALL,
+    query: params.get(URL_PARAMS.query) ?? '',
   };
 }
 
 // Фильтры хранятся в адресе страницы, чтобы выборкой можно было поделиться ссылкой
 function writeFiltersToUrl() {
   const url = new URL(window.location.href);
-  for (const name of /** @type {const} */ (['topic', 'author'])) {
-    if (filters[name] === ALL) {
-      url.searchParams.delete(name);
+  for (const [name, param] of Object.entries(URL_PARAMS)) {
+    const value = filters[/** @type {keyof Filters} */ (name)].trim();
+    if (value === '') {
+      url.searchParams.delete(param);
     } else {
-      url.searchParams.set(name, filters[name]);
+      url.searchParams.set(param, value);
     }
   }
   window.history.replaceState(null, '', url);

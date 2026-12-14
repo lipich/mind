@@ -3,6 +3,10 @@ body {
   padding-top: 4.5rem;
 }
 
+.navbar-header {
+  background-color: #0d2a52;
+}
+
 .counter {
   font-weight: bold;
   color: var(--bs-primary);
